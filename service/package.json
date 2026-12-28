@@ -6,6 +6,6 @@
   "scripts": {
     "test": "node --test",
     "setup": "node setup.mjs",
-    "build": "npx --yes wrangler@4.171.0 deploy --dry-run"
+    "build": "npx --yes wrangler@4.176.2 deploy --dry-run"
   }
 }

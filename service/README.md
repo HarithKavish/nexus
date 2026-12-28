@@ -44,12 +44,13 @@ after you take the permission back. Everything else stops at once.
 
 Needs Node 22.13 or later. Run these in `service/`. No secret is shown or written to a file.
 
-1. **Deploy** the Worker. Until step 7 it lets nobody in.
+1. **Deploy:** a push to `main` does it. The fleet (HarithKavish/ci) runs the tests and deploys, as
+   `.fleet/pipeline.json` says; the commit shows `fleet/deploy`. Until step 7 it lets nobody in.
 2. **Encryption key:** `npm run setup keys`
 3. **Shared secret with the Account:** run `npx vercel link` once in the account repository, then
    `npm run setup account ../../account`. The Account reads it at its next deployment.
-4. **GitHub:** `npm run setup github`, open the address it prints, press the button. Commit the
-   change it makes to `wrangler.toml`.
+4. **GitHub:** `npm run setup github`, open the address it prints, press the button. It
+   writes the app's IDs to `wrangler.toml`.
 5. **Cloudflare:** in the `harithkavish` account, create an OAuth client with the redirect address
    `https://connect.harithkavish.com/connect/cloudflare/callback`. Choose read access to accounts,
    Workers, KV, R2, Pages and zones, and edit access to D1 and DNS. Put its client ID and the
@@ -59,7 +60,8 @@ Needs Node 22.13 or later. Run these in `service/`. No secret is shown or writte
    `https://connect.harithkavish.com/connect/vercel/callback` and read access to projects,
    deployments, domains, environment variables and the team. Put its client ID and slug in
    `wrangler.toml`. Then `npx wrangler secret put VERCEL_CLIENT_SECRET`.
-7. **Let yourself in:** sign in once. The page shows your account ID. Put it in `USERS` and deploy.
+7. **Let yourself in:** sign in once. The page shows your account ID. Put it in `USERS`. Then
+   release everything steps 4 to 7 put in `wrangler.toml` together: one pull request, one deploy.
 8. **Neon and MongoDB Atlas** give apps only to approved partners, so for these you paste a
    credential on the Nexus page: a Neon API key, and an Atlas service account with "Organization
    Read Only".
