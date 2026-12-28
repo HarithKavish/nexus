@@ -116,7 +116,8 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     }
 
     if (Number(request.headers.get('content-length') || 0) > 65536) throw new Refused(413, 'size', 'That is too large.');
-    const f = Object.fromEntries(await request.formData());
+    // Text only: an uploaded file, or a missing ID, then reads as "no such thing" and not as a crash.
+    const f = { id: '', agent: '', ...Object.fromEntries([...await request.formData()].filter(([, v]) => typeof v === 'string')) };
     const m = /^\/connect\/([a-z]+)$/.exec(path);
     if (m && provider(m[1])) {
       const a = adapter(m[1]);

@@ -149,6 +149,17 @@ test('forms from another site, or a sibling subdomain, are refused', async () =>
   }
 });
 
+test('a form with a file or nothing where an ID belongs is a plain refusal', async () => {
+  const w = world(account(ALICE));
+  const cookie = cookies(await signIn(w));
+  const upload = new FormData();
+  upload.set('id', new File(['x'], 'x.txt'));
+  for (const path of ['/connections/refresh', '/connections/remove', '/agents/set', '/grants/add']) {
+    const statuses = [(await w.send(path, { method: 'POST', cookie, body: upload })).status, (await w.send(path, { cookie, form: {} })).status];
+    assert.ok(statuses.every((s) => s === 400 || s === 404), `${path} answered ${statuses}`);
+  }
+});
+
 test('one person cannot be handed a connection another started', async () => {
   const w = world(account(ALICE));
   const alice = cookies(await signIn(w));

@@ -22,6 +22,8 @@ export const cloudflare = {
     const secret = await tokens(ctx, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: callback(ctx.env, 'cloudflare') });
     const detail = await this.inspect(secret, {}, ctx);
     if (!detail.accounts.length) throw new Refused(400, 'empty', 'Cloudflare gave access to no account.');
+    // Named by its exact set of accounts: reconnecting with one more is a new connection, so that
+    // a permission on everything in the old one never grows to cover an account added later.
     return { externalId: detail.accounts.map((a) => a.id).sort().join(','), name: detail.accounts.map((a) => a.name).join(', '), secret, detail };
   },
   async inspect(secret, detail, { fetch }) {
