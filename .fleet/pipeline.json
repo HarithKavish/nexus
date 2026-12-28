@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dir": "service",
+  "checks": [
+    "npm test",
+    "npx --yes wrangler@4.176.2 deploy --dry-run --outdir /tmp/nexus-dry"
+  ],
+  "deploy": {
+    "target": "cloudflare-worker",
+    "account": "harithkavish",
+    "branches": { "main": "production" }
+  }
+}

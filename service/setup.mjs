@@ -95,7 +95,7 @@ export function npx(args, { input, cwd = HERE } = {}) {
   if (r.status !== 0) throw new Error(`"${args.slice(0, 3).join(' ')}" failed`);
   return r.stdout;
 }
-const wrangler = (args, options) => npx(['wrangler@4.171.0', ...args], options);
+const wrangler = (args, options) => npx(['wrangler@4.176.2', ...args], options);
 const secretNames = () => { const out = wrangler(['secret', 'list', '--format', 'json']); return JSON.parse(out.slice(out.indexOf('['))).map((s) => s.name); };
 const putSecrets = (secrets) => wrangler(['secret', 'bulk'], { input: JSON.stringify(secrets) });
 
