@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -86,15 +87,17 @@ export function createGitHubApp({ fetch, save, port = PORT, ready = () => {} }) 
 
 // --- running it -------------------------------------------------------------------------------
 
-const WRANGLER = 'npx --yes wrangler@4.171.0';
-function run(command, { input, cwd = HERE, quiet = false } = {}) {
-  // Fixed commands only; secrets travel on stdin, never on the command line.
-  const r = spawnSync(command, { cwd, input, shell: true, encoding: 'utf8', stdio: ['pipe', 'pipe', quiet ? 'pipe' : 'inherit'] });
-  if (r.status !== 0) throw new Error(`"${command}" failed`);
+// npx is started through Node itself, so no shell reads the command. Secrets travel on stdin.
+export function npx(args, { input, cwd = HERE } = {}) {
+  const npm = process.env.npm_execpath;
+  if (!npm) throw new Error('Start this with: npm run setup');
+  const r = spawnSync(process.execPath, [join(dirname(npm), 'npx-cli.js'), '--yes', ...args], { cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
+  if (r.status !== 0) throw new Error(`"${args.slice(0, 3).join(' ')}" failed`);
   return r.stdout;
 }
-const secretNames = () => { const out = run(`${WRANGLER} secret list --format json`); return JSON.parse(out.slice(out.indexOf('['))).map((s) => s.name); };
-const putSecrets = (secrets) => run(`${WRANGLER} secret bulk`, { input: JSON.stringify(secrets) });
+const wrangler = (args, options) => npx(['wrangler@4.171.0', ...args], options);
+const secretNames = () => { const out = wrangler(['secret', 'list', '--format', 'json']); return JSON.parse(out.slice(out.indexOf('['))).map((s) => s.name); };
+const putSecrets = (secrets) => wrangler(['secret', 'bulk'], { input: JSON.stringify(secrets) });
 
 const steps = {
   keys() {
@@ -107,7 +110,7 @@ const steps = {
     if (!folder) throw new Error('Say where the account repository is: npm run setup account ../../account');
     const secret = randomBytes(32).toString('base64url');
     // The Account first: if that fails, Nexus keeps whatever it had.
-    run('npx --yes vercel env add OAUTH_SECRET_NEXUS production --sensitive --force', { input: secret, cwd: folder });
+    npx(['vercel', 'env', 'add', 'OAUTH_SECRET_NEXUS', 'production', '--sensitive', '--force'], { input: secret, cwd: folder });
     putSecrets({ ACCOUNT_CLIENT_SECRET: secret });
     console.log('Shared secret set on both sides. The Account reads it at its next deployment.');
   },
