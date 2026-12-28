@@ -1,6 +1,13 @@
 # Nexus
 
-The launcher for the systems I run — [nexus.harithkavish.com](https://nexus.harithkavish.com).
+Nexus is the name of the HarithKavish ecosystem and its central place. This repository holds two
+parts:
+
+- **The launcher**, [nexus.harithkavish.com](https://nexus.harithkavish.com), described below.
+- **The service** in [`service/`](service/README.md): connect your platforms and decide what each
+  agent may do with them. Signing in stays with the HarithKavish Account.
+
+## The launcher
 
 A single static `index.html`. No build step, no dependencies. It loads
 `style.css` from harithkavish.com, so it follows the main site's theme
