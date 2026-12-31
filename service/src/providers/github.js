@@ -60,6 +60,17 @@ async function installations(ctx, access, user) {
   return found;
 }
 
+/** A token for one repository of the owner's own, minted by the app itself and used only inside Nexus. */
+export async function ownToken(ctx, repository) {
+  const as = { headers: { authorization: `Bearer ${await appToken(ctx)}` } };
+  const { id } = await ask(ctx.fetch, 'GitHub', `${API}/repos/${repository}/installation`, as, { rejected: [] });
+  const d = await ask(ctx.fetch, 'GitHub', `${API}/app/installations/${id}/access_tokens`, {
+    method: 'POST', headers: { ...as.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ repositories: [repository.split('/')[1]], permissions: { contents: 'read' } }),
+  }, { rejected: [] });
+  return { token: d.token, expires: Date.parse(d.expires_at) };
+}
+
 export const github = {
   configured: (env) => !!(env.GITHUB_APP_ID && env.GITHUB_APP_SLUG && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.GITHUB_APP_PRIVATE_KEY),
   start: ({ env }, { state, challenge }) => withQuery('https://github.com/login/oauth/authorize', { client_id: env.GITHUB_CLIENT_ID, redirect_uri: callback(env, 'github'), state, code_challenge: challenge, code_challenge_method: 'S256' }),

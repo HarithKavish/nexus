@@ -6,12 +6,14 @@
 //   pages   /                      for people, with a session cookie
 //           /apps/connect            where our phone apps send people to approve them
 //   apps    /v1/apps/claim           an approved app collects its agent key
+//           /v1/games               the games its person may have, and their files
 //   agents  /v1/me /v1/github/token /v1/proxy/<platform>/<path>   with an agent key
 
-import { connectionFor, readAsk, returnLink } from './apps.js';
+import { openApp, readAsk, returnLink } from './apps.js';
 import { provider } from './catalogue.js';
 import { random, same, sha256, sign, unsign } from './crypto.js';
-import { appAllowed, askApp, home, message, newKey, signedOut } from './pages.js';
+import { gameFile, listGames } from './games.js';
+import { appAllowed, askApp, guestHome, home, message, newKey, signedOut } from './pages.js';
 import { adapter } from './providers/index.js';
 import { Refused } from './refused.js';
 import { SESSION_MS } from './vault.js';
@@ -29,6 +31,10 @@ const json = (body, status = 200) => Response.json(body, { status, headers: { 'c
 
 const allowed = (env, sub) => env.SIGNUPS === 'open' || String(env.USERS || '').split(',').map((s) => s.trim()).includes(sub);
 
+/** What someone may press who is only here for one of our apps. */
+const GUEST_POSTS = new Set(['/signout', '/apps/allow', '/agents/remove', '/erase']);
+const notOpen = () => new Refused(403, 'not_open', 'Nexus itself is not open yet. You can use it only to sign in to our apps.');
+
 /** @param {{vault: (sub: string, method: string, args?: object) => Promise<any>, fetch: typeof fetch, now?: () => number}} deps */
 export function createApp(env, { vault, fetch, now = Date.now }) {
   const ctx = { env, fetch, now };
@@ -36,8 +42,9 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
   async function person(request) {
     const s = await unsign(env, 'session', readCookie(request, SESSION));
     // Checked on every request, so removing someone from USERS takes effect at once.
-    if (!s || !UUID.test(s.sub) || !allowed(env, s.sub)) return null;
-    try { return (await vault(s.sub, 'checkSession', { token: s.token })) ? s : null; } catch (e) { if (e.status === 401) return null; throw e; }
+    // Anyone else is a guest: here for one of our open apps, and shown nothing but that.
+    if (!s || !UUID.test(s.sub) || !(allowed(env, s.sub) || env.OPEN_APPS)) return null;
+    try { return (await vault(s.sub, 'checkSession', { token: s.token })) ? { ...s, guest: !allowed(env, s.sub) } : null; } catch (e) { if (e.status === 401) return null; throw e; }
   }
 
   async function begin(flow) {
@@ -78,8 +85,9 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
       body: new URLSearchParams({ grant_type: 'authorization_code', client_id: 'nexus', client_secret: env.ACCOUNT_CLIENT_SECRET, code: url.searchParams.get('code'), redirect_uri: signInCallback, code_verifier: flow.verifier }).toString() });
     const who = await account('/api/oauth/userinfo', { headers: { authorization: `Bearer ${t.access_token}` } });
     if (!UUID.test(who.sub || '')) throw new Refused(502, 'account', 'The Account sent an answer Nexus could not read.');
-    if (!allowed(env, who.sub)) return message('Nexus is not open yet', `You are signed in, but this account is not on the list. Your account ID is ${who.sub}`, 403, [cookie(FLOW, '', 0)]);
-    const { token } = await vault(who.sub, 'signIn', { name: who.name });
+    const ask = flow.next?.startsWith('/apps/connect?') && readAsk(new URLSearchParams(flow.next.split('?')[1]));
+    if (!allowed(env, who.sub) && !(ask && openApp(env, ask.app))) return message('Nexus is not open yet', `You are signed in, but this account is not on the list. Your account ID is ${who.sub}`, 403, [cookie(FLOW, '', 0)]);
+    const { token } = await vault(who.sub, 'signIn', { name: who.name, picture: who.picture });
     return go(flow.next || '/', [cookie(FLOW, '', 0), cookie(SESSION, await sign(env, 'session', { sub: who.sub, token }), SESSION_MS / 1000)]);
   }
 
@@ -101,11 +109,15 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     const mine = (method, args) => vault(me.sub, method, args);
 
     if (!post) {
-      if (path === '/') return home(await mine('overview'), env);
+      if (path === '/') return (me.guest ? guestHome : home)(await mine('overview'), env);
       if (path === '/apps/connect') {
         if (!ask) throw new Refused(400, 'app', 'This link is not complete. Start again in the app.');
-        return askApp(ask, connectionFor(ask.app, (await mine('overview')).connections));
+        if (me.guest && !openApp(env, ask.app)) throw notOpen();
+        const { name, picture } = await mine('overview');
+        // Someone still signed in from before Nexus kept pictures signs in once more, to bring theirs.
+        return picture === null ? signedOut(ask) : askApp(ask, name);
       }
+      if (me.guest) throw notOpen();
       const m = /^\/connect\/([a-z]+)\/callback$/.exec(path);
       if (m && provider(m[1]) && adapter(m[1]).exchange) {
         const flow = await finish(request, url, `connect:${m[1]}`);
@@ -128,6 +140,7 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     if (Number(request.headers.get('content-length') || 0) > 65536) throw new Refused(413, 'size', 'That is too large.');
     // Text only: an uploaded file, or a missing ID, then reads as "no such thing" and not as a crash.
     const f = { id: '', agent: '', ...Object.fromEntries([...await request.formData()].filter(([, v]) => typeof v === 'string')) };
+    if (me.guest && !GUEST_POSTS.has(path)) throw notOpen();
     const m = /^\/connect\/([a-z]+)$/.exec(path);
     if (m && provider(m[1])) {
       const a = adapter(m[1]);
@@ -155,8 +168,9 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
       case '/apps/allow': {
         const a = readAsk(new URLSearchParams(f));
         if (!a) throw new Refused(400, 'app', 'This link is not complete. Start again in the app.');
+        if (me.guest && !openApp(env, a.app)) throw notOpen();
         const { code } = await mine('allowApp', a);
-        return appAllowed(a.app, returnLink(a.app, { code: await sign(env, 'app', { sub: me.sub, code }), state: a.state }));
+        return appAllowed(a.app, returnLink(a.app, { code: await sign(env, 'app', { sub: me.sub, app: a.app, code }), state: a.state }));
       }
       case '/pause': await mine('pause', { paused: f.paused === 'yes' }); break;
       case '/erase':
@@ -173,7 +187,7 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
   async function claim(request) {
     const body = await request.json().catch(() => null);
     const from = typeof body?.code === 'string' && await unsign(env, 'app', body.code);
-    if (!from || !allowed(env, from.sub)) throw new Refused(400, 'code', 'This approval is not valid. Start again in the app.');
+    if (!from || !(allowed(env, from.sub) || openApp(env, from.app))) throw new Refused(400, 'code', 'This approval is not valid. Start again in the app.');
     const a = await vault(from.sub, 'claimApp', { code: from.code, verifier: String(body.verifier || '') });
     return json({ key: `nx_${await sign(env, 'agent', { sub: from.sub, id: a.id, secret: a.secret })}` });
   }
@@ -183,12 +197,23 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     const text = /^Bearer nx_(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
     // The key is signed, so a made-up one is refused before it reaches anyone's vault.
     const key = text && await unsign(env, 'agent', text);
-    if (!key || !allowed(env, key.sub)) throw new Refused(401, 'key', 'Send a valid Nexus agent key.');
+    const invalid = () => new Refused(401, 'key', 'Send a valid Nexus agent key.');
+    if (!key) throw invalid();
     const asAgent = (method, args) => vault(key.sub, method, { key: { id: key.id, secret: key.secret }, ...args });
+    const game = /^\/v1\/games(?:\/([a-z0-9-]+)\/(?:(icon)|(apk)\/(\d+)))?$/.exec(url.pathname);
+    if (!allowed(env, key.sub)) {
+      // A guest's key opens what our open apps are for, and nothing that was granted before.
+      if (!env.OPEN_APPS || !(game || url.pathname === '/v1/me')) throw invalid();
+      if (!openApp(env, (await asAgent('appAgent')).app)) throw invalid();
+    }
     const connection = request.headers.get('x-nexus-connection') || undefined;
 
     if (url.pathname === '/v1/me' && request.method === 'GET') return json(await asAgent('describe'));
     if (url.pathname === '/v1/me' && request.method === 'DELETE') { await asAgent('leave'); return json({ ok: true }); }
+    if (game && request.method === 'GET') {
+      if ((await asAgent('appAgent')).app !== 'store') throw new Refused(403, 'not_allowed', 'This is only for Store.');
+      return game[1] ? gameFile(ctx, key.sub, game[1], game[2] || game[3], game[4]) : json({ games: await listGames(ctx, key.sub) });
+    }
     if (url.pathname === '/v1/github/token' && request.method === 'POST') {
       const body = await request.json().catch(() => null);
       if (!body) throw new Refused(400, 'body', 'Send JSON.');
