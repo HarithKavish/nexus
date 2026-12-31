@@ -11,9 +11,10 @@ const escape = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCode
 const show = (v) => (v instanceof Raw ? v.s : Array.isArray(v) ? v.map(show).join('') : v === false || v === null || v === undefined ? '' : escape(v));
 const html = (parts, ...values) => new Raw(parts.reduce((out, p, i) => out + p + (i < values.length ? show(values[i]) : ''), ''));
 
-// Browsers apply form-action to where a form is redirected as well, so the platforms are listed.
+// Browsers apply form-action to every address a form is redirected through, so the platforms are
+// listed, and so is auth: the Account sends people there when they are not signed in to it yet.
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https://nexus.harithkavish.com; base-uri 'none'; frame-ancestors 'none'; "
-  + "form-action 'self' https://account.harithkavish.com https://github.com https://dash.cloudflare.com https://vercel.com";
+  + "form-action 'self' https://account.harithkavish.com https://auth.harithkavish.com https://github.com https://dash.cloudflare.com https://vercel.com";
 
 function page(title, body, status = 200, cookies = []) {
   const doc = html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
