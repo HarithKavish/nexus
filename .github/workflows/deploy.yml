@@ -19,7 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The site is static, so the repo root is the artifact as-is.
+      # The launcher is static, so the repo root is the artifact, without the service: that is a
+      # Worker with its own host, deployed by the fleet from .fleet/pipeline.json.
+      - run: rm -rf service .fleet
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .

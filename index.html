@@ -189,6 +189,10 @@
                 { slug: 'account', name: 'Account' },
                 { slug: 'diary', name: 'Diary' },
                 { slug: 'realmora', name: 'Realmora' },
+                // Live authentication, dashboard, and service desk surfaces
+                { slug: 'auth', name: 'Auth', href: 'https://auth.harithkavish.com' },
+                { slug: 'dashboard', name: 'Dashboard', href: 'https://harithkavish.com/dashboard' },
+                { slug: 'service-desk', name: 'Service Desk', href: 'https://harithkavish.com/service-desk' },
                 // Project sites on the main domain rather than subdomains of it,
                 // so these carry an explicit href instead of deriving one.
                 { slug: 'ai-lab', name: 'AI Chat', href: 'https://harithkavish.com/ai-lab/' },
@@ -207,7 +211,14 @@
                 // mark in their own markup, so there is nothing of their own to
                 // find. Replace these once either serves real artwork.
                 'ai-lab': 'https://harithkavish.com/favicon.svg',
-                converse: 'https://harithkavish.com/favicon.svg'
+                converse: 'https://harithkavish.com/favicon.svg',
+                // These serve no icon at any of the paths tried below, so they carry
+                // the shared mark too. Drop an entry once its site ships artwork.
+                api: 'https://harithkavish.com/favicon.svg',
+                diary: 'https://harithkavish.com/favicon.svg',
+                realmora: 'https://harithkavish.com/favicon.svg',
+                dashboard: 'https://harithkavish.com/favicon.svg',
+                'service-desk': 'https://harithkavish.com/favicon.svg'
             };
 
             function describe(slug, name, href) {
