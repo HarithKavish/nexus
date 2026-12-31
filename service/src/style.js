@@ -13,7 +13,7 @@ ul{list-style:none;margin:0;padding:0}ul:not(.card){display:grid;gap:.9rem}
 .muted{color:var(--muted);font-size:.92rem}.stack{display:grid;gap:.5rem;padding-top:.8rem;max-width:34rem}.card.stack{padding-top:1.1rem;max-width:none}
 label{font-weight:600}input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--muted);border-radius:9px;padding:.6rem .7rem;width:100%;min-height:44px}
 button,.button{font:inherit;font-weight:600;min-height:44px;padding:.5rem .95rem;border-radius:9px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
-.stack button{justify-self:start;margin-top:.4rem}button.main{background:var(--accent);color:var(--on-accent);border-color:transparent}button.danger{color:var(--bad);border-color:currentColor}
+.stack button{justify-self:start;margin-top:.4rem}button.main,.button.main{background:var(--accent);color:var(--on-accent);border-color:transparent}button.danger{color:var(--bad);border-color:currentColor}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}summary{cursor:pointer;font-weight:600;min-height:44px;display:list-item;align-content:center}
 .tag{font-size:.82rem;font-weight:600}.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:.9rem;margin:0;user-select:all}

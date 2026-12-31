@@ -4,11 +4,14 @@
 // person connects their platforms and decides what each of their agents may do with them.
 //
 //   pages   /                      for people, with a session cookie
+//           /apps/connect            where our phone apps send people to approve them
+//   apps    /v1/apps/claim           an approved app collects its agent key
 //   agents  /v1/me /v1/github/token /v1/proxy/<platform>/<path>   with an agent key
 
+import { connectionFor, readAsk, returnLink } from './apps.js';
 import { provider } from './catalogue.js';
 import { random, same, sha256, sign, unsign } from './crypto.js';
-import { home, message, newKey, signedOut } from './pages.js';
+import { appAllowed, askApp, home, message, newKey, signedOut } from './pages.js';
 import { adapter } from './providers/index.js';
 import { Refused } from './refused.js';
 import { SESSION_MS } from './vault.js';
@@ -55,8 +58,9 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
 
   const signInCallback = `${env.ORIGIN}/signin/callback`;
 
-  async function startSignIn() {
-    const f = await begin({ kind: 'signin' });
+  async function startSignIn(next) {
+    // Back to an app's question at most, and never to another site.
+    const f = await begin({ kind: 'signin', next: /^\/apps\/connect\?[\w=&%.+-]{1,600}$/.test(next) ? next : '/' });
     const u = new URL('/oauth/authorize', env.ACCOUNT_ORIGIN);
     for (const [k, v] of Object.entries({ response_type: 'code', client_id: 'nexus', redirect_uri: signInCallback, state: f.state, code_challenge: f.challenge, code_challenge_method: 'S256' })) u.searchParams.set(k, v);
     return go(u.toString(), f.cookies);
@@ -76,7 +80,7 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     if (!UUID.test(who.sub || '')) throw new Refused(502, 'account', 'The Account sent an answer Nexus could not read.');
     if (!allowed(env, who.sub)) return message('Nexus is not open yet', `You are signed in, but this account is not on the list. Your account ID is ${who.sub}`, 403, [cookie(FLOW, '', 0)]);
     const { token } = await vault(who.sub, 'signIn', { name: who.name });
-    return go('/', [cookie(FLOW, '', 0), cookie(SESSION, await sign(env, 'session', { sub: who.sub, token }), SESSION_MS / 1000)]);
+    return go(flow.next || '/', [cookie(FLOW, '', 0), cookie(SESSION, await sign(env, 'session', { sub: who.sub, token }), SESSION_MS / 1000)]);
   }
 
   // --- pages ----------------------------------------------------------------------------------
@@ -88,14 +92,20 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     const post = request.method === 'POST';
     // Sibling subdomains are "same site" to a cookie, so the origin is what proves a form is ours.
     if (post && request.headers.get('origin') !== env.ORIGIN) throw new Refused(403, 'origin', 'That request did not come from Nexus.');
-    if (post && path === '/signin') return startSignIn();
+    if (post && path === '/signin') return startSignIn(String((await request.formData().catch(() => null))?.get('next') || ''));
 
     const me = await person(request);
+    const ask = !post && path === '/apps/connect' ? readAsk(url.searchParams) : null;
+    if (!me && ask) return signedOut(ask);
     if (!me) return path === '/' ? signedOut() : go('/');
     const mine = (method, args) => vault(me.sub, method, args);
 
     if (!post) {
       if (path === '/') return home(await mine('overview'), env);
+      if (path === '/apps/connect') {
+        if (!ask) throw new Refused(400, 'app', 'This link is not complete. Start again in the app.');
+        return askApp(ask, connectionFor(ask.app, (await mine('overview')).connections));
+      }
       const m = /^\/connect\/([a-z]+)\/callback$/.exec(path);
       if (m && provider(m[1]) && adapter(m[1]).exchange) {
         const flow = await finish(request, url, `connect:${m[1]}`);
@@ -142,6 +152,12 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
         break;
       }
       case '/grants/remove': await mine('revoke', { id: f.id }); break;
+      case '/apps/allow': {
+        const a = readAsk(new URLSearchParams(f));
+        if (!a) throw new Refused(400, 'app', 'This link is not complete. Start again in the app.');
+        const { code } = await mine('allowApp', a);
+        return appAllowed(a.app, returnLink(a.app, { code: await sign(env, 'app', { sub: me.sub, code }), state: a.state }));
+      }
       case '/pause': await mine('pause', { paused: f.paused === 'yes' }); break;
       case '/erase':
         if (f.confirm !== 'delete') throw new Refused(400, 'confirm', 'Type "delete" to confirm. Nothing was deleted.');
@@ -153,7 +169,17 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
 
   // --- agents ---------------------------------------------------------------------------------
 
+  /** An approved app trades its one-time code for its key. */
+  async function claim(request) {
+    const body = await request.json().catch(() => null);
+    const from = typeof body?.code === 'string' && await unsign(env, 'app', body.code);
+    if (!from || !allowed(env, from.sub)) throw new Refused(400, 'code', 'This approval is not valid. Start again in the app.');
+    const a = await vault(from.sub, 'claimApp', { code: from.code, verifier: String(body.verifier || '') });
+    return json({ key: `nx_${await sign(env, 'agent', { sub: from.sub, id: a.id, secret: a.secret })}` });
+  }
+
   async function agents(request, url) {
+    if (url.pathname === '/v1/apps/claim' && request.method === 'POST') return claim(request);
     const text = /^Bearer nx_(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
     // The key is signed, so a made-up one is refused before it reaches anyone's vault.
     const key = text && await unsign(env, 'agent', text);
@@ -162,6 +188,7 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
     const connection = request.headers.get('x-nexus-connection') || undefined;
 
     if (url.pathname === '/v1/me' && request.method === 'GET') return json(await asAgent('describe'));
+    if (url.pathname === '/v1/me' && request.method === 'DELETE') { await asAgent('leave'); return json({ ok: true }); }
     if (url.pathname === '/v1/github/token' && request.method === 'POST') {
       const body = await request.json().catch(() => null);
       if (!body) throw new Refused(400, 'body', 'Send JSON.');

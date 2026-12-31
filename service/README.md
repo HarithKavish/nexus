@@ -33,6 +33,7 @@ An agent sends `Authorization: Bearer nx_…`. The list of possible permissions 
 | `GET /v1/me` | What this agent may do |
 | `POST /v1/github/token` | Body: `{"repositories":["owner/name"],"permissions":{"contents":"read"}}`. Returns a GitHub token for exactly that. |
 | `ANY /v1/proxy/<platform>/<path>` | Makes that API call on Cloudflare, Vercel, Neon or MongoDB Atlas and returns the answer |
+| `DELETE /v1/me` | The agent gives up its key and permissions |
 
 GitHub can narrow a token, so the agent gets one. The other platforms cannot, so theirs never
 leaves Nexus. If two connections allow the same call, name one with `x-nexus-connection`.
@@ -40,9 +41,26 @@ leaves Nexus. If two connections allow the same call, name one with `x-nexus-con
 **Limit to know:** a GitHub token already handed out works until it expires, up to one hour, even
 after you take the permission back. Everything else stops at once.
 
+## Our own phone apps
+
+An app gets its agent key without anyone copying it. `src/apps.js` lists the apps and the one thing
+each may have.
+
+1. The app makes a secret and opens `/apps/connect?app=…&challenge=…&state=…&device=…` in the
+   browser. `challenge` is the SHA-256 of the secret, base64url.
+2. The person signs in if needed, sees what the app would get, and allows it.
+3. The page's button opens that one app (by its Android package) with a one-time `code`, valid for
+   five minutes.
+4. The app sends `POST /v1/apps/claim` with `{"code":"…","verifier":"<the secret>"}` and gets
+   `{"key":"nx_…"}`. The key never passes through the browser.
+
+The app is then an ordinary agent on the Nexus page: stop it, remove it or read its history there.
+
 ## Setting it up
 
 Needs Node 22.13 or later. Run these in `service/`. No secret is shown or written to a file.
+Steps 2 to 4 also work before the first deployment: storing the first secret makes an empty
+Worker, and one release can then carry everything.
 
 1. **Deploy:** a push to `main` does it. The fleet (HarithKavish/ci) runs the tests and deploys, as
    `.fleet/pipeline.json` says; the commit shows `fleet/deploy`. Until step 7 it lets nobody in.

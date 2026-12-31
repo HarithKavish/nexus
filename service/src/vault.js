@@ -6,6 +6,7 @@
 //
 // This file is plain JavaScript over `sql.exec`, so the tests run it on a real database.
 
+import { APPS, cleanDevice, connectionFor } from './apps.js';
 import { CATALOGUE, allowsCall, allowsPermission, capability, provider } from './catalogue.js';
 import { open, random, same, seal, sha256 } from './crypto.js';
 import { adapter } from './providers/index.js';
@@ -27,10 +28,11 @@ const SCHEMA = [
 const AUDIT_ROWS = 5000;
 export const SESSION_MS = 12 * 3600_000;
 const DAY = 86_400_000;
+const CLAIM_MS = 5 * 60_000;
 
 /** What the outside may call. Everything else on the class is private. */
 export const METHODS = new Set(['signIn', 'checkSession', 'signOut', 'overview', 'connect', 'refreshConnection', 'disconnect',
-  'addAgent', 'setAgent', 'removeAgent', 'grant', 'revoke', 'pause', 'describe', 'authorizeToken', 'authorizeCall', 'erase']);
+  'addAgent', 'setAgent', 'removeAgent', 'grant', 'revoke', 'pause', 'describe', 'authorizeToken', 'authorizeCall', 'allowApp', 'claimApp', 'leave', 'erase']);
 
 export class Vault {
   constructor({ sql, env, fetch, now = Date.now }) {
@@ -240,6 +242,51 @@ export class Vault {
     this.mine(sub);
     this.setMeta('paused', paused ? 'yes' : 'no');
     this.log('you', paused ? 'pause all agents' : 'resume agents', 'Nexus', 'ok');
+  }
+
+  // --- phone apps ---------------------------------------------------------------------------
+  // The person approves on a page; the app then trades the one-time code, and the secret it made
+  // before asking, for its own agent key. The key itself never passes through the browser.
+
+  async allowApp(sub, { app, challenge, device }) {
+    const code = random();
+    const hash = await sha256(code);
+    this.mine(sub);
+    if (!Object.hasOwn(APPS, app)) throw new Refused(400, 'app', 'Nexus does not know that app.');
+    const c = connectionFor(app, this.overview(sub).connections);
+    if (!c) throw new Refused(409, 'connection', `Connect ${provider(APPS[app].provider).name} first.`);
+    // One at a time: a newer approval replaces one that was never used.
+    this.setMeta('approval', JSON.stringify({ hash, app, challenge, device: cleanDevice(device), connection: c.id, expires: this.now() + CLAIM_MS }));
+    this.log('you', 'approve app', APPS[app].name, 'ok');
+    return { code };
+  }
+
+  async claimApp(sub, { code, verifier }) {
+    const [hash, challenge] = await Promise.all([sha256(code), sha256(verifier)]);
+    this.mine(sub);
+    const a = JSON.parse(this.meta('approval') || 'null');
+    const refuse = () => { throw new Refused(400, 'code', 'This approval has expired or was already used. Start again in the app.'); };
+    if (!a || !same(a.hash, hash)) refuse();
+    // Used up by the first attempt, right or wrong.
+    this.sql.exec("DELETE FROM meta WHERE k = 'approval'");
+    if (a.expires <= this.now() || !same(a.challenge, challenge)) refuse();
+    const { name, capability: cap, resources } = APPS[a.app];
+    this.connection(a.connection);   // refuses if it was disconnected in between
+    const wanted = a.device ? `${name} on ${a.device}` : name;
+    const taken = new Set(this.rows('SELECT name FROM agents').map((r) => r.name));
+    let free = wanted;
+    for (let n = 2; taken.has(free); n++) free = `${wanted} ${n}`;
+    const agent = await this.addAgent(sub, { name: free });
+    this.grant(sub, { agent: agent.id, connection: a.connection, capability: cap, resources });
+    return agent;
+  }
+
+  /** An agent gives up its own access, as when someone disconnects inside the app. */
+  async leave(sub, { key }) {
+    const a = await this.agent(sub, key);
+    this.sql.exec('DELETE FROM grants WHERE agent = ?', a.id);
+    this.sql.exec('DELETE FROM agents WHERE id = ?', a.id);
+    this.log(a.name, 'leave', 'Nexus', 'ok');
   }
 
   // --- what an agent asks -------------------------------------------------------------------
