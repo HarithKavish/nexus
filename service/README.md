@@ -59,6 +59,8 @@ The app is then an ordinary agent on the Nexus page: stop it, remove it or read 
 ## Setting it up
 
 Needs Node 22.13 or later. Run these in `service/`. No secret is shown or written to a file.
+Steps 2 to 4 also work before the first deployment: storing the first secret makes an empty
+Worker, and one release can then carry everything.
 
 1. **Deploy:** a push to `main` does it. The fleet (HarithKavish/ci) runs the tests and deploys, as
    `.fleet/pipeline.json` says; the commit shows `fleet/deploy`. Until step 7 it lets nobody in.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CATALOGUE } from '../src/catalogue.js';
-import { MANIFEST, createGitHubApp, withVars } from '../setup.mjs';
+import { MANIFEST, createGitHubApp, secretNames, withVars } from '../setup.mjs';
 import { reply } from './helpers.js';
 
 test('the app asks GitHub for exactly what the catalogue can hand out', () => {
@@ -38,4 +38,12 @@ test('writing values changes only their own lines', () => {
   assert.deepEqual(out.split('\n').filter((l, i) => l !== toml.split('\n')[i]), ['VERCEL_CLIENT_ID = "abc"']);
   assert.throws(() => withVars(toml, { VERCEL_CLIENT_ID: '"\nUSERS = "x' }));
   assert.throws(() => withVars(toml, { NOPE: 'x' }));
+});
+
+test('a Worker that does not exist has no secrets, and no other failure is taken for that', () => {
+  const failing = (message) => () => { throw new Error(message); };
+  assert.deepEqual(secretNames(() => 'banner\n[{"name":"NEXUS_KEYS","type":"secret_text"}]'), ['NEXUS_KEYS']);
+  assert.deepEqual(secretNames(failing('failed\n[ERROR] Worker "nexus" not found.')), []);
+  assert.throws(() => secretNames(failing('failed\nfetch failed')));
+  assert.throws(() => secretNames(failing('failed\nNot logged in.')));
 });

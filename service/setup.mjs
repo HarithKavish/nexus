@@ -91,12 +91,23 @@ export function createGitHubApp({ fetch, save, port = PORT, ready = () => {} }) 
 export function npx(args, { input, cwd = HERE } = {}) {
   const npm = process.env.npm_execpath;
   if (!npm) throw new Error('Start this with: npm run setup');
-  const r = spawnSync(process.execPath, [join(dirname(npm), 'npx-cli.js'), '--yes', ...args], { cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
-  if (r.status !== 0) throw new Error(`"${args.slice(0, 3).join(' ')}" failed`);
+  const r = spawnSync(process.execPath, [join(dirname(npm), 'npx-cli.js'), '--yes', ...args], { cwd, input, encoding: 'utf8', stdio: 'pipe' });
+  if (r.status !== 0) throw new Error(`"${args.slice(0, 3).join(' ')}" failed\n${r.stderr || r.error || ''}`);
   return r.stdout;
 }
 const wrangler = (args, options) => npx(['wrangler@4.176.2', ...args], options);
-const secretNames = () => { const out = wrangler(['secret', 'list', '--format', 'json']); return JSON.parse(out.slice(out.indexOf('['))).map((s) => s.name); };
+
+/** The names of the stored secrets. Before the first deployment there is no Worker, so there are
+ *  none, and storing one makes an empty Worker. Any other failure stops: "unknown" is not "none". */
+export function secretNames(run = wrangler) {
+  try {
+    const out = run(['secret', 'list', '--format', 'json']);
+    return JSON.parse(out.slice(out.indexOf('['))).map((s) => s.name);
+  } catch (e) {
+    if (/Worker "nexus" not found/.test(e.message)) return [];
+    throw e;
+  }
+}
 const putSecrets = (secrets) => wrangler(['secret', 'bulk'], { input: JSON.stringify(secrets) });
 
 const steps = {
