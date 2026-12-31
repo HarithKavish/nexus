@@ -67,9 +67,14 @@ export function createApp(env, { vault, fetch, now = Date.now }) {
 
   async function startSignIn(next) {
     // Back to an app's question at most, and never to another site.
-    const f = await begin({ kind: 'signin', next: /^\/apps\/connect\?[\w=&%.+-]{1,600}$/.test(next) ? next : '/' });
+    const back = /^\/apps\/connect\?[\w=&%.+-]{1,600}$/.test(next) ? next : '/';
+    const f = await begin({ kind: 'signin', next: back });
     const u = new URL('/oauth/authorize', env.ACCOUNT_ORIGIN);
     for (const [k, v] of Object.entries({ response_type: 'code', client_id: 'nexus', redirect_uri: signInCallback, state: f.state, code_challenge: f.challenge, code_challenge_method: 'S256' })) u.searchParams.set(k, v);
+    // Someone the Account sends an invite to first comes back days later, when this sign-in is
+    // over. So it is told which app they came from: a fixed word, and never part of the request.
+    const ask = back !== '/' && readAsk(new URLSearchParams(back.split('?')[1]));
+    if (ask && openApp(env, ask.app)) u.searchParams.set('from', ask.app);
     return go(u.toString(), f.cookies);
   }
 
