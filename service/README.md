@@ -23,6 +23,10 @@ One Cloudflare Worker. No dependencies and no build step. The pages have no Java
 
 `USERS` lists who is let in while `SIGNUPS` is `closed`. It is checked on every request.
 
+`OPEN_APPS` lists the phone apps that anyone with a HarithKavish Account may sign in to all the
+same. Someone who is not on the list gets that far and no further: they can approve such an app and
+remove it again, but cannot connect a platform or make an agent.
+
 ## What an agent can do
 
 An agent sends `Authorization: Bearer nx_…`. The list of possible permissions is
@@ -34,6 +38,7 @@ An agent sends `Authorization: Bearer nx_…`. The list of possible permissions 
 | `POST /v1/github/token` | Body: `{"repositories":["owner/name"],"permissions":{"contents":"read"}}`. Returns a GitHub token for exactly that. |
 | `ANY /v1/proxy/<platform>/<path>` | Makes that API call on Cloudflare, Vercel, Neon or MongoDB Atlas and returns the answer |
 | `DELETE /v1/me` | The agent gives up its key and permissions |
+| `GET /v1/games` and the files it names | Only for Store, see below |
 
 GitHub can narrow a token, so the agent gets one. The other platforms cannot, so theirs never
 leaves Nexus. If two connections allow the same call, name one with `x-nexus-connection`.
@@ -43,8 +48,8 @@ after you take the permission back. Everything else stops at once.
 
 ## Our own phone apps
 
-An app gets its agent key without anyone copying it. `src/apps.js` lists the apps and the one thing
-each may have.
+An app gets its agent key without anyone copying it. `src/apps.js` lists the apps and what each
+gets.
 
 1. The app makes a secret and opens `/apps/connect?app=…&challenge=…&state=…&device=…` in the
    browser. `challenge` is the SHA-256 of the secret, base64url.
@@ -54,7 +59,24 @@ each may have.
 4. The app sends `POST /v1/apps/claim` with `{"code":"…","verifier":"<the secret>"}` and gets
    `{"key":"nx_…"}`. The key never passes through the browser.
 
-The app is then an ordinary agent on the Nexus page: stop it, remove it or read its history there.
+The app then shows up on the Nexus page like any agent: stop it, remove it or read its history
+there. It holds no platform permission. What it can do is `GET /v1/me`, which gives it the person's
+name and picture, and the calls made for that one app.
+
+### Store's games
+
+The games are in a private repository (`GAMES_REPOSITORY`). Nexus reads it as itself, through its
+own GitHub App, which must be installed there. People need no GitHub account and get no access to it.
+
+| Call | What it returns |
+| --- | --- |
+| `GET /v1/games` | The games this person may have, each with its newest version |
+| `GET /v1/games/<slug>/icon` | The icon |
+| `GET /v1/games/<slug>/apk/<id>` | A redirect to GitHub's file server, good for a few minutes |
+
+`GAMES_OWNER` sees every game. Everyone else sees only those with `"shared": true` in the
+repository's `catalog.json`, and the same rule guards each icon and download. **Share only games you
+have the right to give to other people.**
 
 ## Setting it up
 
