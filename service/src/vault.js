@@ -6,7 +6,7 @@
 //
 // This file is plain JavaScript over `sql.exec`, so the tests run it on a real database.
 
-import { APPS, cleanDevice, connectionFor } from './apps.js';
+import { APPS, cleanDevice } from './apps.js';
 import { CATALOGUE, allowsCall, allowsPermission, capability, provider } from './catalogue.js';
 import { open, random, same, seal, sha256 } from './crypto.js';
 import { adapter } from './providers/index.js';
@@ -32,7 +32,7 @@ const CLAIM_MS = 5 * 60_000;
 
 /** What the outside may call. Everything else on the class is private. */
 export const METHODS = new Set(['signIn', 'checkSession', 'signOut', 'overview', 'connect', 'refreshConnection', 'disconnect',
-  'addAgent', 'setAgent', 'removeAgent', 'grant', 'revoke', 'pause', 'describe', 'authorizeToken', 'authorizeCall', 'allowApp', 'claimApp', 'leave', 'erase']);
+  'addAgent', 'setAgent', 'removeAgent', 'grant', 'revoke', 'pause', 'describe', 'appAgent', 'authorizeToken', 'authorizeCall', 'allowApp', 'claimApp', 'leave', 'erase']);
 
 export class Vault {
   constructor({ sql, env, fetch, now = Date.now }) {
@@ -59,13 +59,14 @@ export class Vault {
 
   // --- the person ---------------------------------------------------------------------------
 
-  async signIn(sub, { name }) {
+  async signIn(sub, { name, picture }) {
     const token = random();
     const hash = await sha256(token);
     if (!this.exists()) for (const s of SCHEMA) this.sql.exec(s);
     if (this.meta('owner') === null) this.setMeta('owner', sub);
     this.mine(sub);
     this.setMeta('name', name || '');
+    this.setMeta('picture', /^https:\/\/[^\s"<>]{1,1000}$/.test(picture || '') ? picture : '');
     this.sql.exec('DELETE FROM sessions WHERE expires <= ?', this.now());
     this.sql.exec('INSERT INTO sessions (hash, expires) VALUES (?, ?)', hash, this.now() + SESSION_MS);
     this.log('you', 'sign in', 'Nexus', 'ok');
@@ -88,9 +89,10 @@ export class Vault {
     this.mine(sub);
     return {
       name: this.meta('name'),
+      picture: this.meta('picture'),   // null: they last signed in before Nexus kept one
       paused: this.meta('paused') === 'yes',
       connections: this.rows('SELECT id, provider, name, detail, status, created FROM connections ORDER BY provider, name').map((c) => ({ ...c, detail: JSON.parse(c.detail) })),
-      agents: this.rows('SELECT id, name, status, created, last_used FROM agents ORDER BY name'),
+      agents: this.rows('SELECT id, name, status, created, last_used FROM agents ORDER BY name').map((a) => ({ ...a, app: this.appOf(a.id) })),
       grants: this.rows('SELECT * FROM grants ORDER BY created').map(readGrant),
       audit: this.rows('SELECT at, actor, action, target, outcome FROM audit ORDER BY id DESC LIMIT 100'),
     };
@@ -188,6 +190,15 @@ export class Vault {
     return { id, secret };
   }
 
+  /** Which of our phone apps an agent is, or null for any other agent. */
+  appOf(id) { return this.meta(`app:${id}`); }
+
+  dropAgent(id) {
+    this.sql.exec('DELETE FROM grants WHERE agent = ?', id);
+    this.sql.exec('DELETE FROM agents WHERE id = ?', id);
+    this.sql.exec('DELETE FROM meta WHERE k = ?', `app:${id}`);
+  }
+
   agentRow(id) {
     const a = this.row('SELECT * FROM agents WHERE id = ?', id);
     if (!a) throw new Refused(404, 'agent', 'No such agent.');
@@ -205,8 +216,7 @@ export class Vault {
   removeAgent(sub, { id }) {
     this.mine(sub);
     const a = this.agentRow(id);
-    this.sql.exec('DELETE FROM grants WHERE agent = ?', id);
-    this.sql.exec('DELETE FROM agents WHERE id = ?', id);
+    this.dropAgent(id);
     this.log('you', 'remove agent', a.name, 'ok');
   }
 
@@ -253,10 +263,8 @@ export class Vault {
     const hash = await sha256(code);
     this.mine(sub);
     if (!Object.hasOwn(APPS, app)) throw new Refused(400, 'app', 'Nexus does not know that app.');
-    const c = connectionFor(app, this.overview(sub).connections);
-    if (!c) throw new Refused(409, 'connection', `Connect ${provider(APPS[app].provider).name} first.`);
     // One at a time: a newer approval replaces one that was never used.
-    this.setMeta('approval', JSON.stringify({ hash, app, challenge, device: cleanDevice(device), connection: c.id, expires: this.now() + CLAIM_MS }));
+    this.setMeta('approval', JSON.stringify({ hash, app, challenge, device: cleanDevice(device), expires: this.now() + CLAIM_MS }));
     this.log('you', 'approve app', APPS[app].name, 'ok');
     return { code };
   }
@@ -270,22 +278,20 @@ export class Vault {
     // Used up by the first attempt, right or wrong.
     this.sql.exec("DELETE FROM meta WHERE k = 'approval'");
     if (a.expires <= this.now() || !same(a.challenge, challenge)) refuse();
-    const { name, capability: cap, resources } = APPS[a.app];
-    this.connection(a.connection);   // refuses if it was disconnected in between
+    const { name } = APPS[a.app];
     const wanted = a.device ? `${name} on ${a.device}` : name;
     const taken = new Set(this.rows('SELECT name FROM agents').map((r) => r.name));
     let free = wanted;
     for (let n = 2; taken.has(free); n++) free = `${wanted} ${n}`;
     const agent = await this.addAgent(sub, { name: free });
-    this.grant(sub, { agent: agent.id, connection: a.connection, capability: cap, resources });
+    this.setMeta(`app:${agent.id}`, a.app);
     return agent;
   }
 
   /** An agent gives up its own access, as when someone disconnects inside the app. */
   async leave(sub, { key }) {
     const a = await this.agent(sub, key);
-    this.sql.exec('DELETE FROM grants WHERE agent = ?', a.id);
-    this.sql.exec('DELETE FROM agents WHERE id = ?', a.id);
+    this.dropAgent(a.id);
     this.log(a.name, 'leave', 'Nexus', 'ok');
   }
 
@@ -321,10 +327,20 @@ export class Vault {
     return this.connection(left[0]);
   }
 
+  /** Refuses any agent that is not one of our phone apps. */
+  async appAgent(sub, { key }) {
+    const a = await this.agent(sub, key);
+    const app = this.appOf(a.id);
+    if (!app) throw new Refused(403, 'not_allowed', 'This is only for our own apps.');
+    return { app };
+  }
+
   async describe(sub, { key }) {
     const a = await this.agent(sub, key);
     return {
       agent: a.name,
+      // Our own apps say on the approval page that they show these.
+      ...(this.appOf(a.id) && { person: { name: this.meta('name'), picture: this.meta('picture') || null } }),
       grants: Object.keys(CATALOGUE).flatMap((p) => this.grantsOf(a.id, p).map((g) => ({ provider: p, connection: g.connection, capability: g.capability, resources: g.resources, expires: g.expires }))),
     };
   }
