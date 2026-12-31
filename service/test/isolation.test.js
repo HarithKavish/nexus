@@ -105,6 +105,13 @@ test('signing in through the Account opens your own Nexus', async () => {
   assert.match(home.headers.get('content-security-policy'), /default-src 'none'/);
 });
 
+test('the sign-in button may pass through every address the Account uses', async () => {
+  // Chrome drops the press without a word when one of them is missing from form-action.
+  const page = await world(account(ALICE)).send('/');
+  const allowed = /form-action ([^;]+)/.exec(page.headers.get('content-security-policy'))[1].split(' ');
+  for (const host of ['https://account.harithkavish.com', 'https://auth.harithkavish.com']) assert.ok(allowed.includes(host), host);
+});
+
 test('someone not on the list gets their ID and nothing else', async () => {
   const w = world(account(MALLORY));
   const done = await signIn(w);
