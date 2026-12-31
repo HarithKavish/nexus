@@ -27,9 +27,9 @@ ACCOUNT_ORIGIN = "https://account.harithkavish.com"
 SIGNUPS = "closed"   # "open" lets anyone with a HarithKavish Account in
 USERS = "04afe367-5a3f-43b5-8359-8941ce478b65"   # Account IDs let in while closed, separated by commas. Empty means nobody.
 # Not secret. A platform stays "Not set up in Nexus yet" until its values are here.
-GITHUB_APP_ID = ""
-GITHUB_APP_SLUG = ""
-GITHUB_CLIENT_ID = ""
+GITHUB_APP_ID = "6483318"
+GITHUB_APP_SLUG = "harithkavish-nexus"
+GITHUB_CLIENT_ID = "Iv23linsDfUl9F9I9zml"
 CLOUDFLARE_CLIENT_ID = ""
 CLOUDFLARE_SCOPES = ""
 VERCEL_CLIENT_ID = ""
