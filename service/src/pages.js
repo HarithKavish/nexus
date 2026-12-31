@@ -1,6 +1,7 @@
 // The pages. Server-rendered, no JavaScript at all, so there is nothing on them for an injected
 // script to use. Every value is escaped by `html`; only `raw` is not.
 
+import { APPS } from './apps.js';
 import { CATALOGUE } from './catalogue.js';
 import { adapter } from './providers/index.js';
 import { STYLE } from './style.js';
@@ -31,9 +32,29 @@ const when = (t) => (t ? html`<time datetime="${new Date(t).toISOString()}">${ne
 
 export const message = (title, text, status = 200, cookies = []) => page(title, html`<section class="card"><h1>${title}</h1><p>${text}</p><p><a href="/">Back to Nexus</a></p></section>`, status, cookies);
 
-export const signedOut = () => page('Nexus', html`<section class="card"><h1>Your platforms and agents, in one place</h1>
+/** `ask` is the phone app that sent someone here. They come back to its question after signing in. */
+export const signedOut = (ask) => (ask ? page(`Connect ${APPS[ask.app].name}`, html`<section class="card"><h1>Connect ${APPS[ask.app].name}</h1>
+<p>Sign in, and you will see what it asks for before anything is allowed.</p>
+${button('/signin', { next: `/apps/connect?${new URLSearchParams(ask)}` }, 'Sign in with your HarithKavish Account', 'main')}</section>`) : page('Nexus', html`<section class="card"><h1>Your platforms and agents, in one place</h1>
 <p>Connect GitHub, Cloudflare and others once. Then choose what each of your agents may do with them, and take it back whenever you like.</p>
-${button('/signin', {}, 'Sign in with your HarithKavish Account', 'main')}</section>`);
+${button('/signin', {}, 'Sign in with your HarithKavish Account', 'main')}</section>`));
+
+/** What an app would get, in the words the home page lists it in afterwards. */
+export function askApp(ask, reachable) {
+  const a = APPS[ask.app];
+  const p = CATALOGUE[a.provider];
+  if (!reachable) return page(`Connect ${a.name}`, html`<section class="card"><h1>Connect ${p.name} first</h1>
+<p>${a.name} needs ${a.resources.join(', ')}, and nothing you have connected reaches it yet. Connect ${p.name} in Nexus, then start again in ${a.name}.</p>
+<p><a class="button" href="/">Open Nexus</a></p></section>`, 409);
+  return page(`Connect ${a.name}`, html`<section class="card"><h1>Let ${a.name} in?</h1>
+<p>${a.name}${ask.device && ` on ${ask.device}`} would be allowed to:</p>
+<p><strong>${p.name}: ${p.capabilities[a.capability].label}</strong><br>On ${a.resources.join(', ')}, and nothing else. ${a.reason}</p>
+<p class="muted">Continue only if you just asked for this in ${a.name}. You can take it back in Nexus whenever you like.</p>
+<div class="actions">${button('/apps/allow', ask, `Allow ${a.name}`, 'main')}<a class="button" href="/">Not now</a></div></section>`);
+}
+
+export const appAllowed = (id, link) => page(`${APPS[id].name} is allowed`, html`<section class="card"><h1>Almost done</h1>
+<p>Go back to ${APPS[id].name} within five minutes to finish.</p><p><a class="button main" href="${link}">Back to ${APPS[id].name}</a></p></section>`);
 
 export const newKey = (name, key) => page('New agent key', html`<section class="card"><h1>Key for ${name}</h1>
 <p>Copy it now. Nexus keeps only a fingerprint of it and cannot show it again.</p><pre tabindex="0">${key}</pre>
