@@ -244,6 +244,17 @@ test('signing in on the way comes back to the question, and goes nowhere else', 
   for (const to of ['https://evil.example/', '//evil.example', '/erase', '/apps/connect/../erase?x', '']) assert.equal((await signIn(to)).headers.get('location'), '/');
 });
 
+test('the Account hears which app someone came from, and nothing else about it', async () => {
+  const p = await phone();
+  const from = async (next) => new URL((await p.send('/signin', { form: { next } })).headers.get('location')).searchParams;
+  const store = await from(p.path());
+  assert.equal(store.get('from'), 'store');
+  assert.ok(![...store.values()].some((v) => v.includes(STATE) || v.includes('Pixel')));
+  for (const next of ['', '/', '/apps/connect?app=other', p.path({ state: '' }), 'https://evil.example/?app=store']) assert.equal((await from(next)).get('from'), null, next);
+  p.env.OPEN_APPS = '';
+  assert.equal((await from(p.path())).get('from'), null, 'an app that is not open');
+});
+
 test('two phones of one kind get names of their own, and one can leave without the other', async () => {
   const p = await phone();
   const keys = [];
