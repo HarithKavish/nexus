@@ -24,7 +24,7 @@ new_sqlite_classes = ["PersonVault"]
 [vars]
 ORIGIN = "https://connect.harithkavish.com"
 ACCOUNT_ORIGIN = "https://account.harithkavish.com"
-SIGNUPS = "closed"   # "open" lets anyone with a HarithKavish Account in
+SIGNUPS = "open"   # Anyone with a HarithKavish Account may use Nexus. Accounts exist only for people the owner approved. "closed" lets in only USERS.
 USERS = "04afe367-5a3f-43b5-8359-8941ce478b65"   # Account IDs let in while closed, separated by commas. Empty means nobody.
 OPEN_APPS = "store"   # Our phone apps that anyone with a HarithKavish Account may sign in to, even while SIGNUPS is closed.
 GAMES_REPOSITORY = "HarithKavish/game-archive"   # Private. The Nexus GitHub App must be installed on it.
